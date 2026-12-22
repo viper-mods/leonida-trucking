@@ -28,7 +28,7 @@ use viper::{Flow, Mod};
 #[cfg(not(test))]
 viper::register!(register);
 
-const MOD_VERSION: &str = "0.1.1-beta.4";
+const MOD_VERSION: &str = "0.1.1";
 
 // Verified GTA VI 1.0.2.1 script native hashes (`profiles/natives.1.0.2.1.json`).
 const NATIVE_ATTACH_VEHICLE_TO_TRAILER: u64 = 0x7423_906E_9A96_3923;

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.1.1
+
+Promoted stable release incorporating all beta fixes verified in-game:
+- **Self-Healing Map Blips & Exact GTA VI `1.0.2.1` Depots**: All 8 Leonida freight depots use `BlipType::OBJECTIVE` + `BlipType::BLUE` (auto-recreated on tick once the map loads and across save reloads) at exact in-game GTA VI `1.0.2.1` freight/logistics POI coordinates (`Chatfield Storage & Logistics`, `Frank's Freight`, `VCIA Airport Cargo`, `Southside Storage`, `Key Lento Highway Depot`, `Grassrivers Freight Outpost`, `June Import & Export`, `A. C. Refinery & Warehouse`), plus a startup confirmation toast showing your Mod Menu key.
+- **Road-Node & Lane-Heading Rig Spawning**: Queries `PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING` + `ground_z`, cleans up previous Free Roam rigs and nearby ambient traffic, zeros velocity, and grounds both tractor and trailer via `VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY` so rigs never clip or flip.
+- **Loaded Fifth-Wheel Semi-Trailers & Raised Landing Gear**: Uses the verified 12.37 m fifth-wheel semi-trailer (`trailers`, `0xFE29572E616C25AD`) across all tiers, automatically equips cargo/container custom items (`Vehicle::custom_items` / `add_custom_item`), and raises trailer landing gear (`VEHICLE::SET_TRAILER_LEGS_RAISED`) on hitch.
+- **Road-Snapped Street Drop-Offs**: Snaps every contract's delivery drop-off, yellow objective blip, 30 m drop-off ring, and GPS route onto the open street outside the destination depot (plus a 65 m approach prompt).
+- **Zero-Lag Real-Time Distance HUD**: Flushes `UI_MSG_QUEUE` (`clear_help_text`) before each changed distance/cargo update so km readouts stay accurate at highway speed.
+
 ## v0.1.1-beta.4
 
 - **Loaded Cargo Semi-Trailers & Raised Landing Gear**: Automatically equips cargo/container custom items (`Vehicle::custom_items` / `add_custom_item`) onto spawned `trailers` rigs so they spawn loaded instead of an empty blue container-chassis skeleton, and raises trailer landing gear (`VEHICLE::SET_TRAILER_LEGS_RAISED`) on hitch.
