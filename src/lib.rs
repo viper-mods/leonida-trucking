@@ -21,14 +21,14 @@ use core::cell::RefCell;
 
 use viper::commands::Args;
 use viper::menu::{Event, Menu, MenuHandler, Page, Row};
-use viper::{Blip, BlipType, Error, Game, Model, Result, ScriptHandle, Seat, Vec3};
+use viper::{Blip, BlipType, Error, Game, Model, Result, ScriptHandle, Seat, Vec3, Vehicle};
 #[cfg(not(test))]
 use viper::{Flow, Mod};
 
 #[cfg(not(test))]
 viper::register!(register);
 
-const MOD_VERSION: &str = "0.1.1-beta.3";
+const MOD_VERSION: &str = "0.1.1-beta.4";
 
 // Verified GTA VI 1.0.2.1 script native hashes (`profiles/natives.1.0.2.1.json`).
 const NATIVE_ATTACH_VEHICLE_TO_TRAILER: u64 = 0x7423_906E_9A96_3923;
@@ -36,11 +36,14 @@ const NATIVE_DETACH_VEHICLE_FROM_TRAILER: u64 = 0xC2AA_01AE_8644_5C34;
 const NATIVE_IS_VEHICLE_ATTACHED_TO_TRAILER: u64 = 0xC427_798F_0A4D_D78D;
 const NATIVE_GET_CLOSEST_VEHICLE_NODE_WITH_HEADING: u64 = 0x34DB_CCAB_DC30_02B3;
 const NATIVE_SET_VEHICLE_ON_GROUND_PROPERLY: u64 = 0xFE1F_80AD_8D9C_CCDA;
+const NATIVE_SET_TRAILER_LEGS_RAISED: u64 = 0x2CA2_B25A_A4F2_F072;
 
 // Gameplay radii & timing constants.
 const TICK_INTERVAL_MS: u64 = 500;
 const DEPOT_PICKUP_RADIUS_M: f32 = 28.0;
-const DELIVERY_ZONE_RADIUS_M: f32 = 24.0;
+const DELIVERY_ZONE_RADIUS_M: f32 = 30.0;
+const APPROACH_PROMPT_RADIUS_M: f32 = 65.0;
+const DEST_SNAP_RADIUS_M: f32 = 250.0;
 const TRAILER_SPAWN_BEHIND_M: f32 = 10.5;
 const TRAILER_ATTACH_RADIUS_M: f32 = 22.0;
 const TRAILER_FALLBACK_ATTACH_DIST_M: f32 = 19.0;
@@ -797,12 +800,15 @@ struct ActiveContract {
     truck: ScriptHandle,
     trailer: ScriptHandle,
     spawned_truck: bool,
+    delivery_pos: Vec3,
+    delivery_snapped: bool,
     dest_blip: Option<Blip>,
     zone_blip: Option<Blip>,
     trailer_blip: Option<Blip>,
     detached: bool,
     cargo_pct: u8,
     dist_m: f32,
+    last_hud_line: String,
 }
 
 struct TruckingState {
@@ -981,6 +987,57 @@ fn set_vehicle_on_ground_properly(g: &Game<'_>, veh: ScriptHandle) -> bool {
     // SAFETY: Verified 5-slot 1.0.2.1 ABI (`h,b,i32,b->b`).
     unsafe { g.call_by_hash(NATIVE_SET_VEHICLE_ON_GROUND_PROPERLY, &a, 1) }
         .is_some_and(|r| r.bool())
+}
+
+/// Calls `VEHICLE::SET_TRAILER_LEGS_RAISED(trailer)` so landing gear folds up after hitching.
+fn set_trailer_legs_raised(g: &Game<'_>, trailer: ScriptHandle) {
+    let mut a = Args::new();
+    a.handle(trailer);
+    // SAFETY: Verified GTA VI 1.0.2.1 native `VEHICLE::SET_TRAILER_LEGS_RAISED` (Handle) -> void.
+    let _ = unsafe { g.call_by_hash(NATIVE_SET_TRAILER_LEGS_RAISED, &a, 0) };
+}
+
+/// Equips cargo/container custom items onto a spawned semi-trailer so it carries a visible
+/// container/box instead of an empty blue container-chassis skeleton.
+fn equip_trailer_cargo(trailer: &Vehicle<'_>, seed: u64) {
+    let Ok(items) = trailer.custom_items() else {
+        return;
+    };
+    if items.is_empty() {
+        return;
+    }
+    // Collect distinct slots that don't already have an installed item and pick one deterministically.
+    let mut handled_slots: Vec<u32> = Vec::new();
+    for item in &items {
+        if item.installed && !handled_slots.contains(&item.slot) {
+            handled_slots.push(item.slot);
+        }
+    }
+    let mut installed_count = 0usize;
+    for item in &items {
+        if handled_slots.contains(&item.slot) {
+            continue;
+        }
+        let slot_items: Vec<u32> = items
+            .iter()
+            .filter(|i| i.slot == item.slot)
+            .map(|i| i.hash)
+            .collect();
+        if !slot_items.is_empty() {
+            let pick = slot_items[(seed as usize) % slot_items.len()];
+            if trailer.add_custom_item(pick).is_ok() {
+                installed_count += 1;
+            }
+        }
+        handled_slots.push(item.slot);
+    }
+    if installed_count > 0 {
+        viper::log!(
+            "leonida-trucking: equipped {} cargo/body custom item(s) on trailer ({} available)",
+            installed_count,
+            items.len()
+        );
+    }
 }
 
 /// Resolves an open road spawn pad `(pos, heading)` near `near` so a semi + 53-ft trailer
@@ -1304,9 +1361,11 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
             let trailer_pos = Vec3::new(rear_xy.x, rear_xy.y, trailer_z + 0.35);
             clear_ambient_vehicles_near(g, trailer_pos, 16.0, Some(truck));
             let model = Model::from_hash(pending.trailer_spec.model_hash);
+            let cargo_seed = st.next_seed();
             match g.spawn_vehicle(model, trailer_pos, heading) {
                 Ok(trailer) => {
                     let _ = trailer.entity().set_velocity(Vec3::ZERO);
+                    equip_trailer_cargo(&trailer, cargo_seed);
                     if let Ok(trailer_h) = trailer.handle() {
                         let _ = set_vehicle_on_ground_properly(g, trailer_h);
                         pending.stage = SpawnStage::Attach {
@@ -1345,9 +1404,11 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
             }
 
             // Stabilize & align both vehicles on the road before fifth-wheel attachment.
+            let cargo_seed = st.next_seed();
             if let (Some(tk), Some(tr)) = (g.vehicle_from_handle(truck), g.vehicle_from_handle(trailer)) {
                 let _ = tk.entity().set_velocity(Vec3::ZERO);
                 let _ = tr.entity().set_velocity(Vec3::ZERO);
+                equip_trailer_cargo(&tr, cargo_seed);
                 if let Ok(tk_pos) = tk.position() {
                     let tk_hdg = tk.heading().unwrap_or(0.0);
                     let rear_xy = rear_offset_pos(tk_pos, tk_hdg, TRAILER_SPAWN_BEHIND_M);
@@ -1359,6 +1420,7 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
             let _ = set_vehicle_on_ground_properly(g, truck);
             let _ = set_vehicle_on_ground_properly(g, trailer);
             attach_trailer_native(g, truck, trailer, TRAILER_ATTACH_RADIUS_M);
+            set_trailer_legs_raised(g, trailer);
 
             // Retry hitching for up to ATTACH_MAX_RETRIES ticks if physics hasn't locked yet.
             let attached = is_trailer_attached_native(g, truck).unwrap_or(true);
@@ -1374,14 +1436,22 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
 
             if let Some(spec) = pending.contract {
                 let dest = spec.dest();
-                let _ = g.set_waypoint(dest.pos);
-                let dest_blip = g.add_blip(BlipType::OBJECTIVE, dest.pos).ok().map(|b| {
+                // Snap delivery drop-off to the nearest open road outside the depot if loaded.
+                let (delivery_pos, delivery_snapped) = match road_node_with_heading(g, dest.pos) {
+                    Some((node, _)) => (
+                        Vec3::new(node.x, node.y, resolve_ground_z(node.x, node.y, node.z)),
+                        true,
+                    ),
+                    None => (dest.pos, false),
+                };
+                let _ = g.set_waypoint(delivery_pos);
+                let dest_blip = g.add_blip(BlipType::OBJECTIVE, delivery_pos).ok().map(|b| {
                     let _ = g.set_blip_style(b, BlipType::YELLOW, true);
                     let _ = g.set_blip_name(b, dest.name);
                     b
                 });
                 let zone_blip = g
-                    .add_radius_blip(BlipType::RADIUS_OUTLINE, dest.pos, DELIVERY_ZONE_RADIUS_M)
+                    .add_radius_blip(BlipType::RADIUS_OUTLINE, delivery_pos, DELIVERY_ZONE_RADIUS_M)
                     .ok();
 
                 let preview = calculate_payout(
@@ -1402,12 +1472,15 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
                     truck,
                     trailer,
                     spawned_truck: !pending.use_current_rig,
+                    delivery_pos,
+                    delivery_snapped,
                     dest_blip,
                     zone_blip,
                     trailer_blip: None,
                     detached: false,
                     cargo_pct: 100,
                     dist_m: spec.route_distance_m,
+                    last_hud_line: String::new(),
                 });
             } else {
                 st.last_freeroam_rig = Some((truck, trailer));
@@ -1460,15 +1533,34 @@ fn step_active_contract(g: &Game<'_>, st: &mut TruckingState) {
     let attached_dist = truck_pos.distance(trailer_pos) <= TRAILER_FALLBACK_ATTACH_DIST_M;
     let trailer_attached = trailer_alive && (attached_native || attached_dist);
 
-    let player_in_truck = me
-        .vehicle()
-        .ok()
-        .flatten()
-        .and_then(|v| v.handle().ok())
-        .is_some_and(|h| h == active.truck);
-
+    // Once within 250 m of the destination, snap the drop-off point + blips + GPS onto the
+    // nearest open street node outside the depot (so it never sits behind a closed garage door).
     let dest = active.spec.dest();
-    let dist_m = player_pos.distance(dest.pos);
+    if !active.delivery_snapped && player_pos.distance(dest.pos) <= DEST_SNAP_RADIUS_M {
+        if let Some((node, _)) = road_node_with_heading(g, dest.pos) {
+            let road_drop = Vec3::new(node.x, node.y, resolve_ground_z(node.x, node.y, node.z));
+            active.delivery_pos = road_drop;
+            active.delivery_snapped = true;
+            if let Some(b) = active.dest_blip.take() {
+                let _ = g.remove_blip(b);
+            }
+            if let Some(b) = active.zone_blip.take() {
+                let _ = g.remove_blip(b);
+            }
+            active.dest_blip = g.add_blip(BlipType::OBJECTIVE, road_drop).ok().map(|b| {
+                let _ = g.set_blip_style(b, BlipType::YELLOW, true);
+                let _ = g.set_blip_name(b, dest.name);
+                b
+            });
+            active.zone_blip = g
+                .add_radius_blip(BlipType::RADIUS_OUTLINE, road_drop, DELIVERY_ZONE_RADIUS_M)
+                .ok();
+            let _ = g.set_waypoint(road_drop);
+        }
+    }
+
+    let player_in_truck = me.vehicle().ok().flatten().is_some();
+    let dist_m = player_pos.distance(active.delivery_pos);
     active.cargo_pct = cargo_pct;
     active.dist_m = dist_m;
 
@@ -1531,13 +1623,15 @@ fn step_active_contract(g: &Game<'_>, st: &mut TruckingState) {
             }
             if show_hud {
                 let tr_dist = player_pos.distance(trailer_pos);
-                let _ = g.help_text(
-                    &format!(
-                        "TRAILER DETACHED ({:.0} m away) | Cargo: {}% — Back up or use Re-Hitch in Mod Menu",
-                        tr_dist, cargo_pct
-                    ),
-                    1500,
+                let line = format!(
+                    "TRAILER DETACHED ({:.0} m away) | Cargo: {}% — Back up or use Re-Hitch in Mod Menu",
+                    tr_dist, cargo_pct
                 );
+                if line != active.last_hud_line {
+                    let _ = g.clear_help_text();
+                    let _ = g.help_text(&line, 3000);
+                    active.last_hud_line = line;
+                }
             }
             st.active = Some(active);
         }
@@ -1549,21 +1643,31 @@ fn step_active_contract(g: &Game<'_>, st: &mut TruckingState) {
                 }
             }
             if show_hud {
-                let dist_str = if dist_m >= 1000.0 {
-                    format!("{:.2} km", dist_m / 1000.0)
+                let line = if dist_m <= APPROACH_PROMPT_RADIUS_M {
+                    format!(
+                        "Approaching {} ({:.0} m) — Pull up to the street drop-off to complete delivery!",
+                        dest.name, dist_m
+                    )
                 } else {
-                    format!("{:.0} m", dist_m)
-                };
-                let _ = g.help_text(
-                    &format!(
+                    let dist_str = if dist_m >= 1000.0 {
+                        format!("{:.2} km", dist_m / 1000.0)
+                    } else {
+                        format!("{:.0} m", dist_m)
+                    };
+                    format!(
                         "{}: {} | {} remaining | Cargo: {}%",
                         active.spec.tier.label(),
                         dest.name,
                         dist_str,
                         cargo_pct
-                    ),
-                    1500,
-                );
+                    )
+                };
+                // Flush UI_MSG_QUEUE before showing the fresh line so km/m never lag behind.
+                if line != active.last_hud_line {
+                    let _ = g.clear_help_text();
+                    let _ = g.help_text(&line, 3000);
+                    active.last_hud_line = line;
+                }
             }
             st.active = Some(active);
         }
@@ -1829,7 +1933,7 @@ impl MenuHandler for TruckingMenu {
                 2 => {
                     let st = self.state.borrow();
                     if let Some(a) = &st.active {
-                        g.set_waypoint(a.spec.dest().pos)?;
+                        g.set_waypoint(a.delivery_pos)?;
                         g.notify(&format!("GPS refreshed to {}.", a.spec.dest().name))?;
                     }
                     return Ok(());

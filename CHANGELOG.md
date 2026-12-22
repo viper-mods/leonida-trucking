@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1-beta.4
+
+- **Loaded Cargo Semi-Trailers & Raised Landing Gear**: Automatically equips cargo/container custom items (`Vehicle::custom_items` / `add_custom_item`) onto spawned `trailers` rigs so they spawn loaded instead of an empty blue container-chassis skeleton, and raises trailer landing gear (`VEHICLE::SET_TRAILER_LEGS_RAISED`) on hitch.
+- **Road-Snapped Street Drop-Offs**: Automatically snaps every contract's delivery drop-off point, yellow objective blip, radius ring, and GPS route to the nearest open road node outside the destination depot (both at dispatch and when approaching within 250 m), widens the drop-off zone to 30 m, and shows a clear approach prompt within 65 m so deliveries never get stuck behind closed garage doors.
+- **Zero-Lag Real-Time Distance HUD**: Flushes `UI_MSG_QUEUE` (`clear_help_text`) before each HUD update and only redraws when the distance/cargo text changes, eliminating multi-second km readout lag at highway speed.
+
 ## v0.1.1-beta.3
 
 - **100% Verified Fifth-Wheel Semi-Trailer Compatibility**: Verified every GTA VI `1.0.2.1` trailer bounding box in the live vehicle catalog and removed non-fifth-wheel models (`freighttrailer` 18.76 m railcar, `trailerfuel` 3.35 m portable skid, `trailerjetfuel` 5.04 m airport tug cart, `trailerwyman` 5.97 m kit-car trailer, `trailerlivestock` 7.39 m pickup trailer). All Short Haul, Cross-County, and High-Value Express contracts now spawn the genuine 12.37 m fifth-wheel semi-trailer (`trailers`, `0xFE29572E616C25AD`) with distinct cargo manifests and exact 10.5 m fifth-wheel alignment behind every semi-truck.
