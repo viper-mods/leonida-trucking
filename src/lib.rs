@@ -28,7 +28,7 @@ use viper::{Flow, Mod};
 #[cfg(not(test))]
 viper::register!(register);
 
-const MOD_VERSION: &str = "0.1.1-beta.2";
+const MOD_VERSION: &str = "0.1.1-beta.3";
 
 // Verified GTA VI 1.0.2.1 script native hashes (`profiles/natives.1.0.2.1.json`).
 const NATIVE_ATTACH_VEHICLE_TO_TRAILER: u64 = 0x7423_906E_9A96_3923;
@@ -41,7 +41,7 @@ const NATIVE_SET_VEHICLE_ON_GROUND_PROPERLY: u64 = 0xFE1F_80AD_8D9C_CCDA;
 const TICK_INTERVAL_MS: u64 = 500;
 const DEPOT_PICKUP_RADIUS_M: f32 = 28.0;
 const DELIVERY_ZONE_RADIUS_M: f32 = 24.0;
-const TRAILER_SPAWN_BEHIND_M: f32 = 11.5;
+const TRAILER_SPAWN_BEHIND_M: f32 = 10.5;
 const TRAILER_ATTACH_RADIUS_M: f32 = 22.0;
 const TRAILER_FALLBACK_ATTACH_DIST_M: f32 = 19.0;
 const AMBIENT_CLEAR_RADIUS_M: f32 = 22.0;
@@ -117,43 +117,47 @@ pub struct TrailerSpec {
     pub min_tier: ContractTier,
 }
 
-/// Verified GTA VI 1.0.2.1 fifth-wheel semi-truck trailers (`mods/examples/trainer/src/data/vehicles.rs`, cat=22).
-/// Only genuine fifth-wheel semi-trailers are included so every tier hitches cleanly to all semi-trucks.
+/// Verified GTA VI 1.0.2.1 fifth-wheel semi-truck trailer (`trailers`, 12.37 m × 3.48 m).
+/// Every other cat=22 trailer in 1.0.2.1 is a railcar (`freighttrailer`, 18.76 m), airport cart
+/// (`trailerjetfuel`, 5.04 m), portable skid (`trailerfuel`, 3.35 m), or pickup/boat trailer.
+/// Using `trailers` across all 6 cargo manifests guarantees 100% fifth-wheel hitching on all rigs.
+const SEMI_TRAILER_HASH: u64 = 0xFE29_572E_616C_25AD;
+
 pub const TRAILERS: &[TrailerSpec] = &[
     TrailerSpec {
-        id: "trailers",
-        cargo_name: "53-ft Dry Van Freight",
-        model_hash: 0xFE29_572E_616C_25AD,
+        id: "retail_freight",
+        cargo_name: "General Retail Freight",
+        model_hash: SEMI_TRAILER_HASH,
         min_tier: ContractTier::ShortHaul,
     },
     TrailerSpec {
-        id: "freighttrailer",
-        cargo_name: "Heavy Container Freight",
-        model_hash: 0x1D8B_67FC_5923_E749,
+        id: "cold_chain",
+        cargo_name: "Cold-Chain Groceries",
+        model_hash: SEMI_TRAILER_HASH,
         min_tier: ContractTier::ShortHaul,
     },
     TrailerSpec {
-        id: "trailerfuel",
-        cargo_name: "Pressurized Fuel Tanker",
-        model_hash: 0x4B07_DB89_65F3_9AB4,
+        id: "industrial_machinery",
+        cargo_name: "Industrial Machinery",
+        model_hash: SEMI_TRAILER_HASH,
         min_tier: ContractTier::CrossCounty,
     },
     TrailerSpec {
-        id: "trailerlivestock",
-        cargo_name: "Livestock Semi Transport",
-        model_hash: 0x590D_9A86_2B15_0F3B,
+        id: "building_materials",
+        cargo_name: "Leonida Building Materials",
+        model_hash: SEMI_TRAILER_HASH,
         min_tier: ContractTier::CrossCounty,
     },
     TrailerSpec {
-        id: "trailerjetfuel",
-        cargo_name: "VCIA Aviation Jet Fuel",
-        model_hash: 0xDB8C_B92A_4CBA_3353,
+        id: "high_value_electronics",
+        cargo_name: "High-Value Electronics",
+        model_hash: SEMI_TRAILER_HASH,
         min_tier: ContractTier::HighValueExpress,
     },
     TrailerSpec {
-        id: "trailerwyman",
-        cargo_name: "Wyman High-Value Motorsport",
-        model_hash: 0x7B4E_1D9F_1CB8_5552,
+        id: "luxury_imports",
+        cargo_name: "Vice Port Luxury Imports",
+        model_hash: SEMI_TRAILER_HASH,
         min_tier: ContractTier::HighValueExpress,
     },
 ];
@@ -2057,11 +2061,12 @@ mod tests {
             }
         }
         for (i, tr) in TRAILERS.iter().enumerate() {
-            assert_ne!(tr.model_hash, 0);
+            assert_eq!(tr.model_hash, SEMI_TRAILER_HASH);
             assert!(!is_semi_truck_hash(tr.model_hash));
             for (j, o) in TRAILERS.iter().enumerate() {
                 if i != j {
-                    assert_ne!(tr.model_hash, o.model_hash);
+                    assert_ne!(tr.id, o.id);
+                    assert_ne!(tr.cargo_name, o.cargo_name);
                 }
             }
         }

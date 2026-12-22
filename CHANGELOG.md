@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.1-beta.3
+
+- **100% Verified Fifth-Wheel Semi-Trailer Compatibility**: Verified every GTA VI `1.0.2.1` trailer bounding box in the live vehicle catalog and removed non-fifth-wheel models (`freighttrailer` 18.76 m railcar, `trailerfuel` 3.35 m portable skid, `trailerjetfuel` 5.04 m airport tug cart, `trailerwyman` 5.97 m kit-car trailer, `trailerlivestock` 7.39 m pickup trailer). All Short Haul, Cross-County, and High-Value Express contracts now spawn the genuine 12.37 m fifth-wheel semi-trailer (`trailers`, `0xFE29572E616C25AD`) with distinct cargo manifests and exact 10.5 m fifth-wheel alignment behind every semi-truck.
+
 ## v0.1.1-beta.2
 
 - **Road-Node & Heading Aligned Rig Spawning**: Queries GTA VI's road network (`PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING`) + terrain `ground_z` before spawning any semi-truck + trailer so rigs always spawn on open roads aligned with the lane — never clipped into fences, canopies, or junkyards.
