@@ -28,7 +28,7 @@ use viper::{Flow, Mod};
 #[cfg(not(test))]
 viper::register!(register);
 
-const MOD_VERSION: &str = "0.1.0";
+const MOD_VERSION: &str = "0.1.1-beta.1";
 
 // Verified GTA VI 1.0.2.1 script native hashes (`profiles/natives.1.0.2.1.json`).
 const NATIVE_ATTACH_VEHICLE_TO_TRAILER: u64 = 0x7423_906E_9A96_3923;
@@ -175,62 +175,62 @@ pub struct Depot {
     pub heading: f32,
 }
 
-/// 8 verified Leonida freight depot coordinates (sourced from verified GTA VI map landmarks).
+/// 8 exact GTA VI 1.0.2.1 freight, logistics, warehouse, and refinery POI coordinates.
 pub const DEPOTS: &[Depot] = &[
     Depot {
-        id: "vice_harbor",
-        name: "Vice Harbor Container Docks",
-        region: "Vice City",
-        pos: Vec3::new(-180.0, -1720.0, 10.0),
+        id: "chatfield_logistics",
+        name: "Chatfield Storage & Logistics",
+        region: "Vice City Downtown",
+        pos: Vec3::new(132.00, 331.20, 3.20),
         heading: 0.0,
     },
     Depot {
-        id: "vcia_cargo",
-        name: "Vice City Intl Airport Cargo",
-        region: "Vice City",
-        pos: Vec3::new(-980.0, -2420.0, 14.0),
+        id: "franks_freight",
+        name: "Frank's Freight",
+        region: "Vice City Industrial",
+        pos: Vec3::new(-1586.50, 637.00, 4.40),
         heading: 1.57,
     },
     Depot {
-        id: "vice_beach",
-        name: "Vice Beach Ocean Freight",
-        region: "Vice City",
-        pos: Vec3::new(1450.0, -1650.0, 12.0),
+        id: "vcia_cargo",
+        name: "VCIA Airport Cargo",
+        region: "Vice City Intl Airport",
+        pos: Vec3::new(-1592.00, -666.20, 2.90),
         heading: 3.14,
     },
     Depot {
-        id: "seven_mile",
-        name: "Seven-Mile Causeway Depot",
-        region: "Leonida Keys",
-        pos: Vec3::new(-920.0, -3120.0, 14.0),
+        id: "southside_storage",
+        name: "Southside Storage",
+        region: "Vice City Southside",
+        pos: Vec3::new(-1410.80, -1281.40, 3.40),
         heading: 3.9,
     },
     Depot {
-        id: "key_lento",
-        name: "Key Lento Island Logistics",
+        id: "key_lento_depot",
+        name: "Key Lento Supply Depot",
         region: "Leonida Keys",
-        pos: Vec3::new(-1650.0, -3450.0, 8.0),
+        pos: Vec3::new(-2479.00, -6044.70, 3.10),
         heading: 0.8,
     },
     Depot {
-        id: "grassrivers",
-        name: "Grassrivers Marsh Depot",
+        id: "grassrivers_outpost",
+        name: "Grassrivers Freight Outpost",
         region: "Grassrivers",
-        pos: Vec3::new(-2250.0, -680.0, 6.0),
+        pos: Vec3::new(-6229.50, -761.20, 8.50),
         heading: 4.7,
     },
     Depot {
-        id: "port_gellhorn",
-        name: "Port Gellhorn Industrial Strip",
+        id: "june_import_export",
+        name: "June Import & Export",
         region: "Port Gellhorn",
-        pos: Vec3::new(-3150.0, 1480.0, 14.0),
+        pos: Vec3::new(-6510.20, 3555.00, 5.30),
         heading: 5.5,
     },
     Depot {
-        id: "ambrosia",
-        name: "Ambrosia Freight Yard",
+        id: "ac_refinery_warehouse",
+        name: "A. C. Refinery & Warehouse",
         region: "Ambrosia",
-        pos: Vec3::new(180.0, 2250.0, 20.0),
+        pos: Vec3::new(-2892.50, 3722.20, 18.00),
         heading: 3.14,
     },
 ];
@@ -616,10 +616,10 @@ pub fn generate_contract(
     // Sort ascending by distance.
     candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
 
-    // Filter into tier distance bands, with graceful fallback so a route is always found.
+    // Filter into tier distance bands (calibrated to real Leonida map scale), with graceful fallback.
     let band: Vec<(usize, f32)> = match tier {
         ContractTier::ShortHaul => {
-            let short: Vec<_> = candidates.iter().copied().filter(|&(_, d)| d <= 2_300.0).collect();
+            let short: Vec<_> = candidates.iter().copied().filter(|&(_, d)| d <= 2_500.0).collect();
             if short.is_empty() {
                 candidates.iter().take(2).copied().collect()
             } else {
@@ -630,7 +630,7 @@ pub fn generate_contract(
             let mid: Vec<_> = candidates
                 .iter()
                 .copied()
-                .filter(|&(_, d)| (1_800.0..=4_500.0).contains(&d))
+                .filter(|&(_, d)| (2_500.0..=6_500.0).contains(&d))
                 .collect();
             if mid.is_empty() {
                 candidates.clone()
@@ -639,7 +639,7 @@ pub fn generate_contract(
             }
         }
         ContractTier::HighValueExpress => {
-            let long: Vec<_> = candidates.iter().copied().filter(|&(_, d)| d >= 3_000.0).collect();
+            let long: Vec<_> = candidates.iter().copied().filter(|&(_, d)| d >= 5_000.0).collect();
             if long.is_empty() {
                 candidates.iter().rev().take(2).copied().collect()
             } else {
@@ -814,6 +814,8 @@ struct TruckingState {
     seed: u64,
     tick_count: u64,
     depot_blips: Vec<Blip>,
+    announced_ready: bool,
+    menu_key_label: String,
     pending_spawn: Option<PendingSpawn>,
     active: Option<ActiveContract>,
     last_depot_prompt_tick: u64,
@@ -821,13 +823,15 @@ struct TruckingState {
 }
 
 impl TruckingState {
-    fn new() -> Self {
+    fn new(menu_key_label: String) -> Self {
         Self {
             config: ModConfig::default(),
             career: CareerStats::default(),
             seed: 0x5EED_720C_CAFE_1021,
             tick_count: 0,
             depot_blips: Vec::new(),
+            announced_ready: false,
+            menu_key_label,
             pending_spawn: None,
             active: None,
             last_depot_prompt_tick: 0,
@@ -950,11 +954,49 @@ fn sync_depot_blips(g: &Game<'_>, st: &mut TruckingState) {
         return;
     }
     for d in DEPOTS {
-        if let Ok(b) = g.add_blip(BlipType::LOCATION, d.pos) {
-            let _ = g.set_blip_style(b, BlipType::BLUE, true);
-            let _ = g.set_blip_name(b, d.name);
-            st.depot_blips.push(b);
+        // Use BlipType::OBJECTIVE + BlipType::BLUE so all 8 freight depots render clearly
+        // on both the GTA VI pause map and minimap.
+        match g.add_blip(BlipType::OBJECTIVE, d.pos) {
+            Ok(b) => {
+                let _ = g.set_blip_style(b, BlipType::BLUE, true);
+                let _ = g.set_blip_name(b, d.name);
+                st.depot_blips.push(b);
+            }
+            Err(e) => {
+                viper::log!("leonida-trucking: blip create deferred for {}: {e:?}", d.name);
+            }
         }
+    }
+    if !st.depot_blips.is_empty() {
+        viper::log!(
+            "leonida-trucking: synced {}/{} depot blips on map",
+            st.depot_blips.len(),
+            DEPOTS.len()
+        );
+    }
+}
+
+/// Self-healing blip maintainer: retries if `blip_mgr` wasn't ready during `on_start`,
+/// or recreates depot blips if a save reload / mission transition cleared them.
+fn ensure_depot_blips(g: &Game<'_>, st: &mut TruckingState) {
+    if !st.config.depot_blips {
+        if !st.depot_blips.is_empty() {
+            sync_depot_blips(g, st);
+        }
+        return;
+    }
+    let all_alive = st.depot_blips.len() == DEPOTS.len()
+        && st.depot_blips.iter().all(|&b| g.blip_exists(b));
+    if !all_alive {
+        sync_depot_blips(g, st);
+    }
+    if !st.announced_ready && !st.depot_blips.is_empty() {
+        st.announced_ready = true;
+        let _ = g.notify(&format!(
+            "Leonida Trucking v{MOD_VERSION} ready — {} Freight Depots marked on map. Open menu: {}.",
+            st.depot_blips.len(),
+            st.menu_key_label
+        ));
     }
 }
 
@@ -1743,7 +1785,13 @@ fn register(m: &mut Mod) {
     m.author("VIper Community")
         .description("Leonida Trucking: semi-truck & hitchable trailer freight contracts across GTA VI.");
 
-    let state: SharedState = Rc::new(RefCell::new(TruckingState::new()));
+    let menu_key_label = m
+        .key_setting("menu")
+        .filter(|k| !k.trim().is_empty() && !k.eq_ignore_ascii_case("none"))
+        .map(|k| k.to_string())
+        .unwrap_or_else(|| String::from("Mod Menu key (Key Bindings)"));
+
+    let state: SharedState = Rc::new(RefCell::new(TruckingState::new(menu_key_label)));
 
     // Standardized Mod Menu (auto-assigned a free F5-F12 key in VIper Launcher -> Key Bindings).
     m.mod_menu(TruckingMenu {
@@ -1801,6 +1849,11 @@ fn register(m: &mut Mod) {
             g.every(TICK_INTERVAL_MS, move |g| {
                 let mut st = tick_state.borrow_mut();
                 st.tick_count = st.tick_count.wrapping_add(1);
+                // Re-verify depot blips on tick 1 and every 2 seconds (4 ticks) so blips always
+                // appear once the map finishes loading and survive save reloads.
+                if st.tick_count == 1 || st.tick_count % 4 == 0 {
+                    ensure_depot_blips(g, &mut st);
+                }
                 step_pending_spawn(g, &mut st);
                 step_active_contract(g, &mut st);
                 check_depot_proximity(g, &mut st);

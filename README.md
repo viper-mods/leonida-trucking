@@ -4,15 +4,15 @@ Native `#![no_std]` GTA VI trucking and freight delivery mod for the [VIper](htt
 
 ## Features
 
-- **8 Verified Leonida Freight Depots**:
-  - **Vice Harbor Container Docks** (Vice City)
-  - **Vice City Intl Airport Cargo** (Vice City)
-  - **Vice Beach Ocean Freight** (Vice City)
-  - **Seven-Mile Causeway Depot** (Leonida Keys)
-  - **Key Lento Island Logistics** (Leonida Keys)
-  - **Grassrivers Marsh Depot** (Grassrivers)
-  - **Port Gellhorn Industrial Strip** (Port Gellhorn)
-  - **Ambrosia Freight Yard** (Ambrosia)
+- **8 Verified GTA VI 1.0.2.1 Leonida Freight Depots**:
+  - **Chatfield Storage & Logistics** (Vice City Downtown)
+  - **Frank's Freight** (Vice City Industrial / Port)
+  - **VCIA Airport Cargo** (Vice City Intl Airport)
+  - **Southside Storage** (Vice City Southside)
+  - **Key Lento Supply Depot** (Leonida Keys)
+  - **Grassrivers Freight Outpost** (Grassrivers)
+  - **June Import & Export** (Port Gellhorn)
+  - **A. C. Refinery & Warehouse** (Ambrosia)
 - **3 Contract Tiers**:
   - **Short Haul** — local Vice City / neighboring depot runs
   - **Cross-County Freight** — medium-to-long interstate hauls
