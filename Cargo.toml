@@ -1,0 +1,25 @@
+[package]
+name = "leonida-trucking"
+description = "Leonida Trucking: semi-truck & hitchable trailer freight contracts across Vice City and Leonida with 8 depots, 3 contract tiers, GPS routing, live cargo-integrity HUD, intact-cargo bonuses, career ranks, in-game Mod Menu, and VIper Launcher UI."
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[lib]
+name = "viper_leonida_trucking"
+crate-type = ["cdylib"]
+
+[dependencies]
+viper = { git = "https://github.com/viper-community/viper", rev = "ccc29904d46075e29bb124cf489ebd71b4f67c0e" }
+viper-rt = { git = "https://github.com/viper-community/viper", rev = "ccc29904d46075e29bb124cf489ebd71b4f67c0e" }
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false
+strip = true

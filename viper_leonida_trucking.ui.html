@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Leonida Trucking Settings</title>
+<style>
+  :root {
+    --surface: rgba(255, 255, 255, 0.04);
+    --surface-hi: rgba(255, 255, 255, 0.07);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-hi: rgba(255, 255, 255, 0.18);
+    --text: #f4f6fb;
+    --text-dim: #9aa4bf;
+    --text-muted: #687391;
+    --pink: #ff3e8a;
+    --amber: #ff9a44;
+    --cyan: #22d3ee;
+    --green: #34d399;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: transparent;
+    color: var(--text);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    padding: 2px;
+  }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+  .section-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--cyan);
+    margin-bottom: 8px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 13px 14px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-dim);
+  }
+  input[type="text"], select {
+    width: 100%;
+    background: rgba(10, 12, 19, 0.85);
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 7px 9px;
+    font-size: 12.5px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease;
+  }
+  input:focus, select:focus { border-color: var(--amber); }
+  .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .toggle-list { display: flex; flex-direction: column; gap: 11px; }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .toggle-copy strong { display: block; font-size: 12.5px; font-weight: 600; }
+  .toggle-copy span { font-size: 11.5px; color: var(--text-dim); }
+  .switch { position: relative; display: inline-flex; align-items: center; cursor: pointer; flex-shrink: 0; }
+  .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .track {
+    width: 38px; height: 21px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid var(--border-hi);
+    position: relative;
+    transition: background 0.18s ease;
+  }
+  .thumb {
+    position: absolute; top: 2px; left: 2px;
+    width: 15px; height: 15px; border-radius: 50%;
+    background: #fff;
+    transition: transform 0.18s ease;
+  }
+  .switch input:checked + .track {
+    background: linear-gradient(135deg, var(--pink), var(--amber));
+    border-color: transparent;
+  }
+  .switch input:checked + .track .thumb { transform: translateX(17px); }
+  .range-wrap { display: flex; align-items: center; gap: 10px; }
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--amber);
+    cursor: pointer;
+  }
+  .pill {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255, 154, 68, 0.16);
+    border: 1px solid rgba(255, 154, 68, 0.35);
+    color: var(--amber);
+    font-size: 11.5px;
+    font-weight: 600;
+    min-width: 48px;
+    text-align: center;
+  }
+  .rank-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .rank-chip {
+    background: var(--surface-hi);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 6px;
+    text-align: center;
+  }
+  .rank-chip strong { display: block; font-size: 11px; color: var(--text); }
+  .rank-chip span { font-size: 10px; color: var(--text-dim); }
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 2px;
+  }
+  .status { font-size: 11.5px; color: var(--text-dim); }
+  .status.ok { color: var(--green); }
+  .btn-group { display: flex; gap: 8px; }
+  button {
+    border: 1px solid var(--border-hi);
+    background: var(--surface-hi);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s ease, transform 0.1s ease;
+  }
+  button.primary {
+    border-color: transparent;
+    background: linear-gradient(135deg, var(--pink), var(--amber));
+    color: #fff;
+  }
+  button:hover { opacity: 0.92; }
+  button:active { transform: scale(0.98); }
+  details {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 10px 14px;
+  }
+  summary {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-dim);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  summary::-webkit-details-marker { display: none; }
+  .details-body { margin-top: 10px; }
+  .hint { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="stack">
+    <div class="card">
+      <div class="section-title">Dispatch &amp; Fleet Defaults</div>
+      <div class="grid">
+        <div class="field">
+          <label for="default_tier">Default Contract Tier</label>
+          <select id="default_tier">
+            <option value="short">Short Haul (Local Vice City)</option>
+            <option value="cross_county">Cross-County Freight (Medium-Long)</option>
+            <option value="express">High-Value Express (Long Haul + Bonus)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="preferred_truck">Preferred Semi-Truck</label>
+          <select id="preferred_truck">
+            <option value="hauler">Cartright Hauler</option>
+            <option value="packer">MTL Packer</option>
+            <option value="phantom3">'81 JoBuilt Phantom Custom</option>
+            <option value="random">Random Semi-Truck</option>
+          </select>
+        </div>
+      </div>
+      <div class="field" style="margin-top: 10px;">
+        <label for="payout_multiplier">Payout Multiplier</label>
+        <div class="range-wrap">
+          <input id="payout_multiplier" type="range" min="0.5" max="3.0" step="0.5" value="1.0" />
+          <span id="payout_multiplier_label" class="pill mono">1.0x</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">HUD &amp; Map Options</div>
+      <div class="toggle-list">
+        <div class="toggle-row">
+          <div class="toggle-copy">
+            <strong>Depot Map Blips</strong>
+            <span>Show all 8 Leonida freight depots on the map and minimap.</span>
+          </div>
+          <label class="switch">
+            <input id="depot_blips" type="checkbox" checked />
+            <span class="track"><span class="thumb"></span></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-copy">
+            <strong>Live Contract HUD</strong>
+            <span>Display destination, remaining distance, cargo integrity %, and detach warnings.</span>
+          </div>
+          <label class="switch">
+            <input id="show_hud" type="checkbox" checked />
+            <span class="track"><span class="thumb"></span></span>
+          </label>
+        </div>
+        <div class="toggle-row">
+          <div class="toggle-copy">
+            <strong>Auto-Spawn Rig on Quick Start</strong>
+            <span>When starting via hotkey outside a semi-truck, automatically spawn a rig + trailer.</span>
+          </div>
+          <label class="switch">
+            <input id="auto_spawn_rig" type="checkbox" checked />
+            <span class="track"><span class="thumb"></span></span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Trucker Career Ranks (Saved in store.txt)</div>
+      <div class="rank-grid">
+        <div class="rank-chip"><strong>Rookie</strong><span>0+ &bull; +0%</span></div>
+        <div class="rank-chip"><strong>Regional</strong><span>3+ &bull; +5%</span></div>
+        <div class="rank-chip"><strong>Veteran</strong><span>8+ &bull; +10%</span></div>
+        <div class="rank-chip"><strong>Captain</strong><span>15+ &bull; +15%</span></div>
+        <div class="rank-chip"><strong>Baron</strong><span>25+ &bull; +25%</span></div>
+      </div>
+      <p class="hint">Career stats (deliveries, total earnings, perfect runs, rank) are stored automatically in <code>mods/leonida-trucking/store.txt</code> and viewable in the in-game Mod Menu.</p>
+    </div>
+
+    <details>
+      <summary>
+        <span>Optional Action Hotkeys (unbound by default — also in Key Bindings)</span>
+        <span style="color: var(--text-muted); font-size: 11px;">Expand</span>
+      </summary>
+      <div class="details-body">
+        <div class="grid-3">
+          <div class="field">
+            <label for="key_start_contract">Start Contract</label>
+            <input id="key_start_contract" class="mono" type="text" placeholder="none" />
+          </div>
+          <div class="field">
+            <label for="key_cancel_contract">Cancel Contract</label>
+            <input id="key_cancel_contract" class="mono" type="text" placeholder="none" />
+          </div>
+          <div class="field">
+            <label for="key_rehitch_trailer">Re-Hitch Trailer</label>
+            <input id="key_rehitch_trailer" class="mono" type="text" placeholder="none" />
+          </div>
+        </div>
+        <p class="hint">The in-game Mod Menu is automatically assigned a free F5&ndash;F12 key in VIper Launcher &rarr; Key Bindings.</p>
+      </div>
+    </details>
+
+    <div class="actions">
+      <span id="status" class="status">Ready</span>
+      <div class="btn-group">
+        <button id="resetBtn" type="button">Reset Defaults</button>
+        <button id="saveBtn" class="primary" type="button">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const DEFAULTS = {
+    mod: {
+      default_tier: "short",
+      preferred_truck: "hauler",
+      depot_blips: true,
+      show_hud: true,
+      payout_multiplier: 1.0,
+      auto_spawn_rig: true,
+    },
+    keys: {
+      start_contract: "",
+      cancel_contract: "",
+      rehitch_trailer: "",
+    },
+  };
+
+  let existingParsed = {};
+
+  function setStatus(msg, ok = false) {
+    const el = $("status");
+    el.textContent = msg;
+    el.className = ok ? "status ok" : "status";
+  }
+
+  function updateMultLabel() {
+    const v = parseFloat($("payout_multiplier").value || "1.0");
+    $("payout_multiplier_label").textContent = v.toFixed(1) + "x";
+  }
+
+  function applyConfig(parsed) {
+    existingParsed = parsed && typeof parsed === "object" ? parsed : {};
+    const mod = { ...DEFAULTS.mod, ...(existingParsed.mod || {}) };
+    const keys = { ...DEFAULTS.keys, ...(existingParsed.keys || {}) };
+
+    $("default_tier").value = ["short", "cross_county", "express"].includes(mod.default_tier)
+      ? mod.default_tier : DEFAULTS.mod.default_tier;
+    $("preferred_truck").value = ["hauler", "packer", "phantom3", "random"].includes(mod.preferred_truck)
+      ? mod.preferred_truck : DEFAULTS.mod.preferred_truck;
+    $("depot_blips").checked = mod.depot_blips !== false && mod.depot_blips !== "false";
+    $("show_hud").checked = mod.show_hud !== false && mod.show_hud !== "false";
+    $("auto_spawn_rig").checked = mod.auto_spawn_rig !== false && mod.auto_spawn_rig !== "false";
+
+    const mult = Math.min(3.0, Math.max(0.5, parseFloat(mod.payout_multiplier ?? 1.0) || 1.0));
+    $("payout_multiplier").value = (Math.round(mult * 2) / 2).toFixed(1);
+    updateMultLabel();
+
+    $("key_start_contract").value = keys.start_contract || "";
+    $("key_cancel_contract").value = keys.cancel_contract || "";
+    $("key_rehitch_trailer").value = keys.rehitch_trailer || "";
+  }
+
+  function collectConfig() {
+    const nextKeys = { ...(existingParsed.keys || {}) };
+    const setOrDel = (k, val) => {
+      const trimmed = (val || "").trim();
+      if (trimmed) nextKeys[k] = trimmed;
+      else delete nextKeys[k];
+    };
+    setOrDel("start_contract", $("key_start_contract").value);
+    setOrDel("cancel_contract", $("key_cancel_contract").value);
+    setOrDel("rehitch_trailer", $("key_rehitch_trailer").value);
+
+    const out = {
+      ...existingParsed,
+      mod: {
+        ...(existingParsed.mod || {}),
+        default_tier: $("default_tier").value,
+        preferred_truck: $("preferred_truck").value,
+        depot_blips: $("depot_blips").checked,
+        show_hud: $("show_hud").checked,
+        payout_multiplier: parseFloat($("payout_multiplier").value || "1.0"),
+        auto_spawn_rig: $("auto_spawn_rig").checked,
+      },
+    };
+    if (Object.keys(nextKeys).length > 0) out.keys = nextKeys;
+    else delete out.keys;
+    return out;
+  }
+
+  $("payout_multiplier").addEventListener("input", updateMultLabel);
+
+  $("saveBtn").addEventListener("click", async () => {
+    try {
+      const data = collectConfig();
+      if (window.viperMod && typeof window.viperMod.saveParsed === "function") {
+        await window.viperMod.saveParsed(data);
+        setStatus("Saved to mods/viper_leonida_trucking.toml", true);
+      } else {
+        setStatus("Preview mode (window.viperMod unavailable)");
+      }
+    } catch (err) {
+      setStatus("Save failed: " + (err && err.message ? err.message : String(err)));
+    }
+  });
+
+  $("resetBtn").addEventListener("click", () => {
+    applyConfig({ keys: existingParsed.keys && existingParsed.keys.menu ? { menu: existingParsed.keys.menu } : {} });
+    setStatus("Defaults restored — click Save Settings to apply");
+  });
+
+  async function init() {
+    updateMultLabel();
+    if (!window.viperMod) return;
+    if (typeof window.viperMod.onConfig === "function") {
+      window.viperMod.onConfig(async () => {
+        if (typeof window.viperMod.getParsed === "function") {
+          applyConfig(await window.viperMod.getParsed());
+        }
+      });
+    }
+    if (typeof window.viperMod.getParsed === "function") {
+      applyConfig(await window.viperMod.getParsed());
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

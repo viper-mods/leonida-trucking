@@ -1,0 +1,8 @@
+# VIper Mod Marketplace metadata. Version comes from Cargo.toml.
+id = "leonida-trucking"
+dll = "viper_leonida_trucking.dll"
+name = "Leonida Trucking"
+description = "Native GTA VI trucking & freight delivery missions across Vice City and Leonida. Pick Short Haul, Cross-County Freight, or High-Value Express contracts across 8 verified Leonida depots (Vice Harbor, VCIA Cargo, Vice Beach, Seven-Mile Causeway, Key Lento, Grassrivers, Port Gellhorn, Ambrosia Freight Yard), spawn a semi-truck + hitchable trailer (Cartright Hauler, MTL Packer, '81 Phantom Custom) or hitch a trailer to your current rig, follow automatic GPS waypoints with a live distance & cargo-integrity HUD (plus trailer-detach warnings & Re-Hitch), earn intact-cargo cash bonuses, and level up 5 persistent trucker ranks. Includes an in-game Mod Menu (Key Bindings auto-assigned F5-F12) and a custom VIper Launcher settings UI."
+license = "GPL-3.0-or-later"
+abi = 2
+ui = "viper_leonida_trucking.ui.html"
