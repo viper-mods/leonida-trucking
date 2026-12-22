@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.1-beta.2
+
+- **Road-Node & Heading Aligned Rig Spawning**: Queries GTA VI's road network (`PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING`) + terrain `ground_z` before spawning any semi-truck + trailer so rigs always spawn on open roads aligned with the lane — never clipped into fences, canopies, or junkyards.
+- **Anti-Flip Physics & Cleanup**: Automatically deletes any previous Free Roam rig before spawning a new one, clears ambient traffic within 22 m of the spawn pad, zeros spawn velocity, grounds both tractor and trailer via `VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY` (`h,b,i32,b->b`), and retries fifth-wheel hitching cleanly across frames.
+- **Fixed Short Haul Cargo Hitching**: Removed non-fifth-wheel agricultural/utility trailers (`graintrailer`, `trailerbox`) so every Short Haul, Cross-County, and Express contract uses genuine fifth-wheel semi-trailers (`trailers`, `freighttrailer`, `trailerfuel`, `trailerlivestock`, `trailerjetfuel`, `trailerwyman`) that hitch reliably to all semi-trucks.
+- **Moved Key Lento Depot Out of Junkyard**: Updated Key Lento Supply Depot from the cramped Pay 'n' Spray junkyard to the open highway `247 Gas - Key Lento` pad (`-2015.70, -5346.50, 7.00`).
+
 ## v0.1.1-beta.1
 
 - **Fixed missing map blips**: Depot blips are now self-healing (re-checked every 2 seconds on the game tick instead of only once during `on_start` before `blip_mgr` initializes) and use `BlipType::OBJECTIVE` + `BlipType::BLUE` so all 8 freight depots render clearly on both the pause map and minimap.

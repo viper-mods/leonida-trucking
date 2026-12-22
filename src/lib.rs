@@ -28,21 +28,25 @@ use viper::{Flow, Mod};
 #[cfg(not(test))]
 viper::register!(register);
 
-const MOD_VERSION: &str = "0.1.1-beta.1";
+const MOD_VERSION: &str = "0.1.1-beta.2";
 
 // Verified GTA VI 1.0.2.1 script native hashes (`profiles/natives.1.0.2.1.json`).
 const NATIVE_ATTACH_VEHICLE_TO_TRAILER: u64 = 0x7423_906E_9A96_3923;
 const NATIVE_DETACH_VEHICLE_FROM_TRAILER: u64 = 0xC2AA_01AE_8644_5C34;
 const NATIVE_IS_VEHICLE_ATTACHED_TO_TRAILER: u64 = 0xC427_798F_0A4D_D78D;
+const NATIVE_GET_CLOSEST_VEHICLE_NODE_WITH_HEADING: u64 = 0x34DB_CCAB_DC30_02B3;
+const NATIVE_SET_VEHICLE_ON_GROUND_PROPERLY: u64 = 0xFE1F_80AD_8D9C_CCDA;
 
 // Gameplay radii & timing constants.
 const TICK_INTERVAL_MS: u64 = 500;
 const DEPOT_PICKUP_RADIUS_M: f32 = 28.0;
 const DELIVERY_ZONE_RADIUS_M: f32 = 24.0;
 const TRAILER_SPAWN_BEHIND_M: f32 = 11.5;
-const TRAILER_ATTACH_RADIUS_M: f32 = 16.0;
+const TRAILER_ATTACH_RADIUS_M: f32 = 22.0;
 const TRAILER_FALLBACK_ATTACH_DIST_M: f32 = 19.0;
+const AMBIENT_CLEAR_RADIUS_M: f32 = 22.0;
 const SPAWN_TIMEOUT_TICKS: u32 = 30; // 15 seconds at 500ms/tick
+const ATTACH_MAX_RETRIES: u32 = 4; // up to 2s of hitch retry
 const DEPOT_PROMPT_COOLDOWN_TICKS: u32 = 24; // 12 seconds
 
 // Store keys (`mods/leonida-trucking/store.txt`).
@@ -113,42 +117,31 @@ pub struct TrailerSpec {
     pub min_tier: ContractTier,
 }
 
-/// Verified GTA VI 1.0.2.1 trailers (`mods/examples/trainer/src/data/vehicles.rs`, cat=22).
+/// Verified GTA VI 1.0.2.1 fifth-wheel semi-truck trailers (`mods/examples/trainer/src/data/vehicles.rs`, cat=22).
+/// Only genuine fifth-wheel semi-trailers are included so every tier hitches cleanly to all semi-trucks.
 pub const TRAILERS: &[TrailerSpec] = &[
     TrailerSpec {
         id: "trailers",
-        cargo_name: "General Retail Freight",
+        cargo_name: "53-ft Dry Van Freight",
         model_hash: 0xFE29_572E_616C_25AD,
-        min_tier: ContractTier::ShortHaul,
-    },
-    TrailerSpec {
-        id: "trailerbox",
-        cargo_name: "Enclosed Consumer Goods",
-        model_hash: 0x8AB3_B730_A31F_A764,
-        min_tier: ContractTier::ShortHaul,
-    },
-    TrailerSpec {
-        id: "graintrailer",
-        cargo_name: "Leonida Agricultural Grain",
-        model_hash: 0xE629_C671_9A92_536F,
         min_tier: ContractTier::ShortHaul,
     },
     TrailerSpec {
         id: "freighttrailer",
         cargo_name: "Heavy Container Freight",
         model_hash: 0x1D8B_67FC_5923_E749,
-        min_tier: ContractTier::CrossCounty,
-    },
-    TrailerSpec {
-        id: "trailerlivestock",
-        cargo_name: "Livestock Transport",
-        model_hash: 0x590D_9A86_2B15_0F3B,
-        min_tier: ContractTier::CrossCounty,
+        min_tier: ContractTier::ShortHaul,
     },
     TrailerSpec {
         id: "trailerfuel",
         cargo_name: "Pressurized Fuel Tanker",
         model_hash: 0x4B07_DB89_65F3_9AB4,
+        min_tier: ContractTier::CrossCounty,
+    },
+    TrailerSpec {
+        id: "trailerlivestock",
+        cargo_name: "Livestock Semi Transport",
+        model_hash: 0x590D_9A86_2B15_0F3B,
         min_tier: ContractTier::CrossCounty,
     },
     TrailerSpec {
@@ -207,9 +200,9 @@ pub const DEPOTS: &[Depot] = &[
     },
     Depot {
         id: "key_lento_depot",
-        name: "Key Lento Supply Depot",
+        name: "Key Lento Highway Depot",
         region: "Leonida Keys",
-        pos: Vec3::new(-2479.00, -6044.70, 3.10),
+        pos: Vec3::new(-2015.70, -5346.50, 7.00),
         heading: 0.8,
     },
     Depot {
@@ -816,6 +809,7 @@ struct TruckingState {
     depot_blips: Vec<Blip>,
     announced_ready: bool,
     menu_key_label: String,
+    last_freeroam_rig: Option<(ScriptHandle, ScriptHandle)>,
     pending_spawn: Option<PendingSpawn>,
     active: Option<ActiveContract>,
     last_depot_prompt_tick: u64,
@@ -832,6 +826,7 @@ impl TruckingState {
             depot_blips: Vec::new(),
             announced_ready: false,
             menu_key_label,
+            last_freeroam_rig: None,
             pending_spawn: None,
             active: None,
             last_depot_prompt_tick: 0,
@@ -943,6 +938,90 @@ fn is_trailer_attached_native(g: &Game<'_>, truck: ScriptHandle) -> Option<bool>
     a.handle(truck);
     // SAFETY: Verified GTA VI 1.0.2.1 native `VEHICLE::IS_VEHICLE_ATTACHED_TO_TRAILER` (Handle) -> bool.
     unsafe { g.call_by_hash(NATIVE_IS_VEHICLE_ATTACHED_TO_TRAILER, &a, 1) }.map(|r| r.bool())
+}
+
+/// Queries GTA VI's road network (`PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING`) for the nearest
+/// open vehicle road position and exact lane heading (radians).
+fn road_node_with_heading(g: &Game<'_>, at: Vec3) -> Option<(Vec3, f32)> {
+    #[repr(C, align(16))]
+    struct Out([f32; 4]);
+    let mut pos = Out([0.0; 4]);
+    let mut heading_deg = 0.0_f32;
+    let mut a = Args::new();
+    a.vec3(at)
+        .ptr(&mut pos as *mut Out)
+        .ptr(&mut heading_deg as *mut f32)
+        .i32(1)
+        .f32(3.0)
+        .bool(false);
+    // SAFETY: Verified GTA VI 1.0.2.1 native `PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING`
+    // (same call convention as `mods/examples/trainer/src/autodrive.rs`).
+    let ok = unsafe { g.call_by_hash(NATIVE_GET_CLOSEST_VEHICLE_NODE_WITH_HEADING, &a, 1) }?.bool();
+    let p = Vec3::new(pos.0[0], pos.0[1], pos.0[2]);
+    let rad = heading_deg.to_radians();
+    (ok && p.is_finite() && rad.is_finite() && (p.x != 0.0 || p.y != 0.0)).then_some((p, rad))
+}
+
+/// Resolves exact ground height beneath `(x, y)` near `fallback_z`.
+fn resolve_ground_z(x: f32, y: f32, fallback_z: f32) -> f32 {
+    viper_rt::engine::ground_z(Vec3::new(x, y, fallback_z + 40.0))
+        .or_else(|| viper_rt::engine::terrain_height(x, y))
+        .unwrap_or(fallback_z)
+}
+
+/// Places a vehicle upright on the ground using the verified 5-cell GTA VI 1.0.2.1 ABI
+/// (`VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY`, `h,b,i32,b->b`).
+fn set_vehicle_on_ground_properly(g: &Game<'_>, veh: ScriptHandle) -> bool {
+    let mut a = Args::new();
+    a.handle(veh).bool(true).i32(0).bool(true);
+    // SAFETY: Verified 5-slot 1.0.2.1 ABI (`h,b,i32,b->b`).
+    unsafe { g.call_by_hash(NATIVE_SET_VEHICLE_ON_GROUND_PROPERLY, &a, 1) }
+        .is_some_and(|r| r.bool())
+}
+
+/// Resolves an open road spawn pad `(pos, heading)` near `near` so a semi + 53-ft trailer
+/// never spawns inside a fenced lot, canopy, or building.
+fn find_open_road_spawn(g: &Game<'_>, near: Vec3, fallback_heading: f32) -> (Vec3, f32) {
+    if let Some((node, road_heading)) = road_node_with_heading(g, near) {
+        let gz = resolve_ground_z(node.x, node.y, node.z);
+        return (Vec3::new(node.x, node.y, gz + 0.35), road_heading);
+    }
+    let fallback = front_offset_pos(near, fallback_heading, 8.0);
+    let gz = resolve_ground_z(fallback.x, fallback.y, fallback.z);
+    (Vec3::new(fallback.x, fallback.y, gz + 0.35), fallback_heading)
+}
+
+/// Removes any previous Free Roam rig (truck + trailer) so a new spawn never stacks on top of it.
+fn cleanup_freeroam_rig(g: &Game<'_>, st: &mut TruckingState) {
+    if let Some((truck_h, trailer_h)) = st.last_freeroam_rig.take() {
+        detach_trailer_native(g, truck_h);
+        if let Some(tr) = g.vehicle_from_handle(trailer_h) {
+            let _ = tr.delete();
+        }
+        if let Some(tk) = g.vehicle_from_handle(truck_h) {
+            let _ = tk.delete();
+        }
+    }
+}
+
+/// Clears ambient vehicles within `radius_m` of `center` (never deleting `keep_handle`).
+fn clear_ambient_vehicles_near(g: &Game<'_>, center: Vec3, radius_m: f32, keep_handle: Option<ScriptHandle>) {
+    for v in g.vehicles() {
+        if let Some(keep) = keep_handle {
+            if v.handle().ok() == Some(keep) {
+                continue;
+            }
+        }
+        let is_amb = v.entity().is_ambient().unwrap_or(false);
+        if !is_amb {
+            continue;
+        }
+        if let Ok(p) = v.position() {
+            if p.distance(center) <= radius_m {
+                let _ = v.delete();
+            }
+        }
+    }
 }
 
 fn sync_depot_blips(g: &Game<'_>, st: &mut TruckingState) {
@@ -1059,7 +1138,10 @@ fn begin_contract_spawn(
         return g.notify("Get into a semi-truck first, or choose Spawn Rig + Trailer.");
     }
 
-    let spawn_pos = front_offset_pos(player_pos, heading, 8.0);
+    // Clear any previous Free Roam rig so we never stack two semis on top of each other.
+    cleanup_freeroam_rig(g, st);
+    let (spawn_pos, spawn_heading) = find_open_road_spawn(g, player_pos, heading);
+    clear_ambient_vehicles_near(g, spawn_pos, AMBIENT_CLEAR_RADIUS_M, None);
     st.pending_spawn = Some(PendingSpawn {
         contract: Some(spec),
         truck_spec: spec.truck,
@@ -1067,7 +1149,7 @@ fn begin_contract_spawn(
         use_current_rig: false,
         stage: SpawnStage::Truck {
             pos: spawn_pos,
-            heading,
+            heading: spawn_heading,
             ticks: 0,
         },
     });
@@ -1090,7 +1172,9 @@ fn begin_freeroam_rig_spawn(g: &Game<'_>, st: &mut TruckingState) -> Result<()> 
     let seed = st.next_seed();
     let truck_spec = st.config.preferred_truck.resolve(seed);
     let trailer_spec = &TRAILERS[(seed as usize) % TRAILERS.len()];
-    let spawn_pos = front_offset_pos(player_pos, heading, 8.0);
+    cleanup_freeroam_rig(g, st);
+    let (spawn_pos, spawn_heading) = find_open_road_spawn(g, player_pos, heading);
+    clear_ambient_vehicles_near(g, spawn_pos, AMBIENT_CLEAR_RADIUS_M, None);
 
     st.pending_spawn = Some(PendingSpawn {
         contract: None,
@@ -1099,7 +1183,7 @@ fn begin_freeroam_rig_spawn(g: &Game<'_>, st: &mut TruckingState) -> Result<()> 
         use_current_rig: false,
         stage: SpawnStage::Truck {
             pos: spawn_pos,
-            heading,
+            heading: spawn_heading,
             ticks: 0,
         },
     });
@@ -1138,9 +1222,14 @@ fn rehitch_active_trailer(g: &Game<'_>, st: &mut TruckingState) -> Result<()> {
     };
     let truck_pos = truck.position()?;
     let truck_heading = truck.heading().unwrap_or(0.0);
-    let target_pos = rear_offset_pos(truck_pos, truck_heading, TRAILER_SPAWN_BEHIND_M);
-    let _ = trailer.set_position(target_pos);
+    let rear_xy = rear_offset_pos(truck_pos, truck_heading, TRAILER_SPAWN_BEHIND_M);
+    let rz = resolve_ground_z(rear_xy.x, rear_xy.y, truck_pos.z);
+    let _ = truck.entity().set_velocity(Vec3::ZERO);
+    let _ = trailer.entity().set_velocity(Vec3::ZERO);
+    let _ = trailer.set_position(Vec3::new(rear_xy.x, rear_xy.y, rz + 0.25));
     let _ = trailer.set_heading(truck_heading);
+    let _ = set_vehicle_on_ground_properly(g, active.truck);
+    let _ = set_vehicle_on_ground_properly(g, active.trailer);
     attach_trailer_native(g, active.truck, active.trailer, TRAILER_ATTACH_RADIUS_M);
     active.detached = false;
     if let Some(b) = active.trailer_blip.take() {
@@ -1163,11 +1252,13 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
             let model = Model::from_hash(pending.truck_spec.model_hash);
             match g.spawn_vehicle(model, pos, heading) {
                 Ok(truck) => {
+                    let _ = truck.entity().set_velocity(Vec3::ZERO);
                     let _ = truck.set_engine_on(true, true, false);
-                    if let Ok(me) = g.player() {
-                        let _ = me.put_in_vehicle(&truck, Seat::Driver);
-                    }
                     if let Ok(truck_h) = truck.handle() {
+                        let _ = set_vehicle_on_ground_properly(g, truck_h);
+                        if let Ok(me) = g.player() {
+                            let _ = me.put_in_vehicle(&truck, Seat::Driver);
+                        }
                         pending.stage = SpawnStage::Trailer {
                             truck: truck_h,
                             ticks: 0,
@@ -1204,11 +1295,16 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
                 return;
             };
             let heading = truck_veh.heading().unwrap_or(0.0);
-            let trailer_pos = rear_offset_pos(truck_pos, heading, TRAILER_SPAWN_BEHIND_M);
+            let rear_xy = rear_offset_pos(truck_pos, heading, TRAILER_SPAWN_BEHIND_M);
+            let trailer_z = resolve_ground_z(rear_xy.x, rear_xy.y, truck_pos.z);
+            let trailer_pos = Vec3::new(rear_xy.x, rear_xy.y, trailer_z + 0.35);
+            clear_ambient_vehicles_near(g, trailer_pos, 16.0, Some(truck));
             let model = Model::from_hash(pending.trailer_spec.model_hash);
             match g.spawn_vehicle(model, trailer_pos, heading) {
                 Ok(trailer) => {
+                    let _ = trailer.entity().set_velocity(Vec3::ZERO);
                     if let Ok(trailer_h) = trailer.handle() {
+                        let _ = set_vehicle_on_ground_properly(g, trailer_h);
                         pending.stage = SpawnStage::Attach {
                             truck,
                             trailer: trailer_h,
@@ -1244,7 +1340,33 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
                 return;
             }
 
+            // Stabilize & align both vehicles on the road before fifth-wheel attachment.
+            if let (Some(tk), Some(tr)) = (g.vehicle_from_handle(truck), g.vehicle_from_handle(trailer)) {
+                let _ = tk.entity().set_velocity(Vec3::ZERO);
+                let _ = tr.entity().set_velocity(Vec3::ZERO);
+                if let Ok(tk_pos) = tk.position() {
+                    let tk_hdg = tk.heading().unwrap_or(0.0);
+                    let rear_xy = rear_offset_pos(tk_pos, tk_hdg, TRAILER_SPAWN_BEHIND_M);
+                    let rz = resolve_ground_z(rear_xy.x, rear_xy.y, tk_pos.z);
+                    let _ = tr.set_position(Vec3::new(rear_xy.x, rear_xy.y, rz + 0.25));
+                    let _ = tr.set_heading(tk_hdg);
+                }
+            }
+            let _ = set_vehicle_on_ground_properly(g, truck);
+            let _ = set_vehicle_on_ground_properly(g, trailer);
             attach_trailer_native(g, truck, trailer, TRAILER_ATTACH_RADIUS_M);
+
+            // Retry hitching for up to ATTACH_MAX_RETRIES ticks if physics hasn't locked yet.
+            let attached = is_trailer_attached_native(g, truck).unwrap_or(true);
+            if !attached && ticks < ATTACH_MAX_RETRIES {
+                pending.stage = SpawnStage::Attach {
+                    truck,
+                    trailer,
+                    ticks: ticks + 1,
+                };
+                st.pending_spawn = Some(pending);
+                return;
+            }
 
             if let Some(spec) = pending.contract {
                 let dest = spec.dest();
@@ -1284,8 +1406,9 @@ fn step_pending_spawn(g: &Game<'_>, st: &mut TruckingState) {
                     dist_m: spec.route_distance_m,
                 });
             } else {
+                st.last_freeroam_rig = Some((truck, trailer));
                 let _ = g.notify(&format!(
-                    "Spawned {} + {} (Free Roam).",
+                    "Spawned {} + {} on road (Free Roam).",
                     pending.truck_spec.display_name, pending.trailer_spec.cargo_name
                 ));
             }
@@ -1869,6 +1992,7 @@ fn register(m: &mut Mod) {
         m.on_unload(move |g| {
             let mut st = s.borrow_mut();
             st.pending_spawn = None;
+            cleanup_freeroam_rig(g, &mut st);
             for b in st.depot_blips.drain(..) {
                 let _ = g.remove_blip(b);
             }
@@ -1922,7 +2046,7 @@ mod tests {
     #[test]
     fn semi_trucks_and_trailers_have_unique_nonzero_hashes() {
         assert_eq!(SEMI_TRUCKS.len(), 3);
-        assert_eq!(TRAILERS.len(), 8);
+        assert_eq!(TRAILERS.len(), 6);
         for (i, t) in SEMI_TRUCKS.iter().enumerate() {
             assert_ne!(t.model_hash, 0);
             assert!(is_semi_truck_hash(t.model_hash));
